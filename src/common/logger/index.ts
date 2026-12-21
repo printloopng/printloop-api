@@ -23,10 +23,7 @@ export class Logger {
       }),
     ];
 
-    if (
-      Config.nodeEnv === "production" ||
-      Config.logging.fileLogging
-    ) {
+    if (Config.logging.fileLogging) {
       const fileRotateTransport = new winston.transports.DailyRotateFile({
         filename: "logs/%DATE%-error.log",
         datePattern: "DD-MM-YYYY",
