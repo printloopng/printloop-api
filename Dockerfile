@@ -8,8 +8,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+ENV npm_config_fetch_retries=5
+ENV npm_config_fetch_retry_mintimeout=20000
+ENV npm_config_fetch_retry_maxtimeout=120000
+ENV npm_config_fetch_timeout=600000
+
 COPY package.json package-lock.json ./
-RUN npm ci --include=dev
+RUN npm ci --include=dev --no-audit --no-fund --prefer-offline
 
 
 FROM node:22-bookworm-slim AS build
@@ -19,10 +24,11 @@ COPY . .
 RUN npm run build
 
 
-FROM node:22-bookworm-slim AS prod-deps
+FROM node:22-bookworm-slim AS prune
 WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm rebuild sharp @napi-rs/canvas
+RUN npm prune --omit=dev --no-audit --no-fund
 
 
 FROM node:22-bookworm-slim AS runner
@@ -40,7 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV NODE_ENV=production
 ENV PORT=4000
 
-COPY --from=prod-deps --chown=printloop:printloop /app/node_modules ./node_modules
+COPY --from=prune --chown=printloop:printloop /app/node_modules ./node_modules
 COPY --from=build --chown=printloop:printloop /app/dist ./dist
 COPY --chown=printloop:printloop package.json ./
 
