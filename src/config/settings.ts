@@ -1,0 +1,103 @@
+import { AppDataSource } from '@/config/data-source';
+import { Config } from '@/config';
+import { SystemSetting } from '@/database/entities/systemSetting.entity';
+
+export type SettingValueType = 'string' | 'number' | 'boolean';
+
+export interface DefaultSetting {
+  key: string;
+  value: string;
+  valueType: SettingValueType;
+  category: string;
+  description: string;
+  isReadOnly?: boolean;
+  options?: string[];
+  multi?: boolean;
+}
+
+export const DEFAULT_SETTINGS: DefaultSetting[] = [
+  { key: 'documentRetentionHours', value: '24', valueType: 'number', category: 'Storage', description: 'How long uploaded files are kept after a job expires or completes.' },
+  { key: 'maxFileSizeMb', value: '50', valueType: 'number', category: 'Storage', description: 'Maximum single file upload size in megabytes.' },
+  { key: 'allowedFileTypes', value: 'PDF, JPG, PNG', valueType: 'string', category: 'Storage', description: 'Accepted upload formats. PrintLoop prints PDF and images only (read-only).', isReadOnly: true },
+  { key: 'maxPagesPerFile', value: '300', valueType: 'number', category: 'Storage', description: 'Reject uploads with more than this many pages.' },
+  { key: 'autoDeleteAfterPrint', value: 'true', valueType: 'boolean', category: 'Storage', description: 'Delete the source file immediately after a successful print.' },
+
+  { key: 'jobExpiryHours', value: '24', valueType: 'number', category: 'Jobs', description: 'Time before an uncollected job is expired and auto-refunded.' },
+  { key: 'maxCopiesPerJob', value: '50', valueType: 'number', category: 'Jobs', description: 'Hard cap on the number of copies in a single job.' },
+  { key: 'jobCodeLength', value: '6', valueType: 'number', category: 'Jobs', description: 'Length of the alphanumeric release code printed on receipts.', isReadOnly: true },
+  { key: 'defaultPaperSize', value: 'A4', valueType: 'string', category: 'Jobs', options: ['A4', 'A3'], description: 'Default paper size pre-selected in the print flow.' },
+  { key: 'defaultColorMode', value: 'bw', valueType: 'string', category: 'Jobs', options: ['bw', 'color'], description: 'Default colour mode (bw or color).' },
+  { key: 'allowGroupPrinting', value: 'true', valueType: 'boolean', category: 'Jobs', description: 'Enable group/batch print sessions for users.' },
+  { key: 'maxGroupParticipants', value: '40', valueType: 'number', category: 'Jobs', description: 'Maximum participants allowed in one group session.' },
+
+  { key: 'paystackEnabled', value: 'true', valueType: 'boolean', category: 'Payments', description: 'Allow card / transfer / USSD payments via Paystack.' },
+  { key: 'commissionPctDefault', value: String(Math.round(Config.commissionPctDefault * 10000) / 100), valueType: 'number', category: 'Payments', description: 'Platform fee taken from every paid job, in percent (0 to 50). Applies to every shop that has no rate of its own.' },
+  { key: 'currency', value: 'NGN', valueType: 'string', category: 'Payments', description: 'Platform settlement currency.', isReadOnly: true },
+
+  { key: 'emailNotificationsEnabled', value: 'true', valueType: 'boolean', category: 'Notifications', description: 'Send transactional emails (receipts, job-ready).' },
+  { key: 'smsNotificationsEnabled', value: 'false', valueType: 'boolean', category: 'Notifications', description: 'Send SMS notifications for job-ready codes.' },
+
+  { key: 'companyName', value: 'PrintLoop', valueType: 'string', category: 'Branding', description: 'Display name used across emails and the UI.' },
+  { key: 'supportEmail', value: 'support@printloop.ng', valueType: 'string', category: 'Branding', description: 'Support contact email shown to users.' },
+  { key: 'supportPhone', value: '+234 800 000 0000', valueType: 'string', category: 'Branding', description: 'Support contact phone number.' },
+
+  { key: 'policyEnabled', value: 'false', valueType: 'boolean', category: 'Printing', description: 'Master switch for server-side print-script policies (evaluated on every kiosk release).' },
+  { key: 'policyMaxPagesPerJob', value: '0', valueType: 'number', category: 'Printing', description: 'Block any release over this many pages. 0 = no limit.' },
+  { key: 'policyMaxCopiesPerJob', value: '0', valueType: 'number', category: 'Printing', description: 'Silently clamp copies to this maximum. 0 = no limit.' },
+  { key: 'policyForceMonochromeOverPages', value: '0', valueType: 'number', category: 'Printing', description: 'Force colour jobs to B&W when total sheets ≥ this. 0 = off.' },
+  { key: 'policyForceDuplexOverPages', value: '0', valueType: 'number', category: 'Printing', description: 'Force single-sided jobs to duplex when pages ≥ this. 0 = off.' },
+  { key: 'policyDenyColor', value: 'false', valueType: 'boolean', category: 'Printing', description: 'Reject all colour jobs at kiosks.' },
+  { key: 'policyBlockedFileTypes', value: '', valueType: 'string', category: 'Printing', multi: true, options: ['exe', 'zip', 'rar', '7z', 'bat', 'js', 'msi', 'dmg'], description: 'Comma-separated extensions to block at kiosks (e.g. exe,zip).' },
+  { key: 'ippSecure', value: 'false', valueType: 'boolean', category: 'Printing', description: 'Use IPPS (IPP over TLS) when talking to printers.' },
+  { key: 'ippPort', value: '631', valueType: 'number', category: 'Printing', description: 'Printer IPP/IPPS port.' },
+  { key: 'ippPath', value: '/ipp/print', valueType: 'string', category: 'Printing', description: 'IPP request path. IPP Everywhere/AirPrint = /ipp/print; CUPS queues = /printers/<queue-name>.' },
+  { key: 'ippTlsRejectUnauthorized', value: 'false', valueType: 'boolean', category: 'Printing', description: 'Verify the printer TLS certificate. Leave off for self-signed appliance certs.' },
+  { key: 'ippVersion', value: '2.0', valueType: 'string', category: 'Printing', options: ['1.0', '1.1', '2.0'], description: 'IPP protocol version sent in requests (1.0 / 1.1 / 2.0). Sharp MX-series needs 1.1.' },
+  { key: 'ippTransport', value: 'ipp', valueType: 'string', category: 'Printing', options: ['ipp', 'raw9100', 'lpr', 'email'], description: 'Print transport: "ipp" (standard, default), "raw9100" (TCP raw socket + PJL), "lpr" (LPR/LPD RFC 1179), or "email" (email-to-print/ePrint attachments).' },
+  { key: 'ippRawPort', value: '9100', valueType: 'number', category: 'Printing', description: 'TCP port used by the raw9100 transport.' },
+  { key: 'printDispatchMode', value: 'cloud-push', valueType: 'string', category: 'Printing', options: ['cloud-push', 'kiosk-pull'], description: 'How printer dispatch works: "cloud-push" (backend opens TCP to printer — needs LAN reachability or Tailscale) or "kiosk-pull" (a local agent on the kiosk box fetches each job + prints; no network bridge from cloud needed). Recommended: kiosk-pull for cloud deployments.' },
+
+  { key: 'maintenanceMode', value: 'false', valueType: 'boolean', category: 'System', description: 'When enabled, the user-facing app shows a maintenance banner.' },
+  { key: 'maintenanceMessage', value: 'We are performing scheduled maintenance. Please check back soon.', valueType: 'string', category: 'System', description: 'Message shown when maintenance mode is on.' },
+  { key: 'appVersion', value: '1.0.0', valueType: 'string', category: 'System', description: 'Deployed application version.', isReadOnly: true },
+];
+
+export function settingChoices(key: string): { options: string[]; multi: boolean } | null {
+  const found = DEFAULT_SETTINGS.find((d) => d.key === key);
+  return found?.options ? { options: found.options, multi: Boolean(found.multi) } : null;
+}
+
+export async function ensureSystemSettings(): Promise<void> {
+  const repo = AppDataSource.getRepository(SystemSetting);
+  const existing = await repo.find();
+  const existingKeys = new Set(existing.map((s) => s.key));
+
+  const aft = existing.find((s) => s.key === 'allowedFileTypes');
+  if (aft && (aft.value !== 'PDF, JPG, PNG' || !aft.isReadOnly)) {
+    aft.value = 'PDF, JPG, PNG';
+    aft.isReadOnly = true;
+    aft.description = 'Accepted upload formats. PrintLoop prints PDF and images only (read-only).';
+    await repo.save(aft);
+    console.log('Settings: reconciled allowedFileTypes → PDF, JPG, PNG (read-only)');
+  }
+
+  const missing = DEFAULT_SETTINGS.filter((d) => !existingKeys.has(d.key));
+  if (missing.length === 0) {
+    console.log('Settings: catalog up to date.');
+    return;
+  }
+
+  await repo.save(
+    missing.map((d) =>
+      repo.create({
+        key: d.key,
+        value: d.value,
+        valueType: d.valueType,
+        category: d.category,
+        description: d.description,
+        isReadOnly: d.isReadOnly ?? false,
+      })
+    )
+  );
+  console.log(`Settings: added ${missing.length} new option(s): ${missing.map((m) => m.key).join(', ')}`);
+}

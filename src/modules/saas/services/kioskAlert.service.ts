@@ -1,0 +1,101 @@
+import { Config } from '@/config';
+import { In } from 'typeorm';
+import { repos } from '@/config/repos';
+import { Kiosk, KioskStatus } from '@/database/entities/kiosk.entity';
+import { TenantMember, TenantMemberRole } from '@/database/entities/tenantMember.entity';
+import { enqueueNotification } from '@/workers/notification.enqueue';
+
+const ALERT_COOLDOWN_MINUTES = Config.kioskAlertCooldownMinutes;
+
+export async function notifyOfflineKiosks(kioskIds: string[]): Promise<void> {
+  if (!kioskIds.length) return;
+
+  const kioskRepo = repos.kiosk();
+  const memberRepo = repos.tenantMember();
+  const userRepo = repos.user();
+  const tenantRepo = repos.tenant();
+
+  const cooloffCutoff = new Date(Date.now() - ALERT_COOLDOWN_MINUTES * 60_000);
+
+  const kiosks = await kioskRepo.find({
+    where: { id: In(kioskIds), status: KioskStatus.OFFLINE },
+    select: ['id', 'name', 'location', 'tenantId', 'lastOfflineAlertAt'],
+  });
+
+  const alertable = kiosks.filter(
+    (k) => !k.lastOfflineAlertAt || k.lastOfflineAlertAt < cooloffCutoff,
+  );
+  if (!alertable.length) return;
+
+  const byTenant = new Map<string, Kiosk[]>();
+  for (const k of alertable) {
+    if (!k.tenantId) continue;
+    const existing = byTenant.get(k.tenantId) ?? [];
+    existing.push(k);
+    byTenant.set(k.tenantId, existing);
+  }
+
+  for (const [tenantId, offlineKiosks] of byTenant) {
+    const members = await memberRepo.find({
+      where: {
+        tenantId,
+        role: In([TenantMemberRole.OWNER, TenantMemberRole.ADMIN]),
+      },
+      select: ['userId'],
+    });
+    if (!members.length) continue;
+
+    const ownerIds = members.map((m) => m.userId);
+    const users = await userRepo.find({
+      where: { id: In(ownerIds) },
+      select: ['email', 'phoneNumber', 'firstName'],
+    });
+
+    const tenant = await tenantRepo.findOne({
+      where: { id: tenantId },
+      select: ['name', 'slug'],
+    });
+    const tenantName = tenant?.name ?? 'your shop';
+
+    const kioskList = offlineKiosks
+      .map((k) => `• ${k.name}${k.location ? ` (${k.location})` : ''}`)
+      .join('\n');
+    const kioskListHtml = offlineKiosks
+      .map(
+        (k) =>
+          `<li><strong>${k.name}</strong>${k.location ? ` — ${k.location}` : ''}</li>`,
+      )
+      .join('');
+    const names = offlineKiosks.map((k) => k.name).join(', ');
+
+    for (const user of users) {
+      await enqueueNotification('kiosk-offline-alert', {
+        to: user.email,
+        subject: `⚠️ Kiosk offline — ${tenantName}`,
+        html: `
+            <p>Hi ${user.firstName},</p>
+            <p>The following kiosk${offlineKiosks.length > 1 ? 's' : ''} at <strong>${tenantName}</strong>
+               ${offlineKiosks.length > 1 ? 'have' : 'has'} gone offline:</p>
+            <ul>${kioskListHtml}</ul>
+            <p>If this is unexpected, please check that the kiosk computer is powered on and
+               connected to the internet, then verify the PrintLoop Agent service is running.</p>
+            <p>Customers will not be able to print at an offline kiosk. Once the kiosk comes back
+               online it will re-appear automatically.</p>
+            <p style="font-size:12px;color:#888;">
+              You can manage your kiosks at your
+              <a href="https://${tenant?.slug}.printloop.ng/saas/kiosks">PrintLoop dashboard</a>.
+            </p>
+          `,
+        text: `Hi ${user.firstName},\n\nThese kiosks at ${tenantName} have gone offline:\n${kioskList}\n\nCheck that the kiosk computer is powered on and the PrintLoop Agent is running.`,
+        phoneNumber: user.phoneNumber || undefined,
+        smsMessage: `PrintLoop: Kiosk${offlineKiosks.length > 1 ? 's' : ''} offline at ${tenantName}: ${names}. Check kiosk power and internet.`,
+      }).catch((err) => console.error('[kioskAlert] enqueue failed:', err));
+    }
+
+    await kioskRepo.markOfflineAlertsSent(offlineKiosks.map((k) => k.id));
+
+    console.log(
+      `[kioskAlert] queued alerts for tenant ${tenantId}: ${offlineKiosks.length} kiosk(s) offline`,
+    );
+  }
+}
