@@ -44,6 +44,8 @@ COPY --from=prod-deps --chown=printloop:printloop /app/node_modules ./node_modul
 COPY --from=build --chown=printloop:printloop /app/dist ./dist
 COPY --chown=printloop:printloop package.json ./
 
+RUN mkdir -p /app/logs && chown -R printloop:printloop /app/logs
+
 USER printloop
 EXPOSE 4000
 
